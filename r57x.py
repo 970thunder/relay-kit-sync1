@@ -116,6 +116,35 @@ def do_ha_login(j):
         except Exception: pass
     return json.dumps({"username":j["username"],"steps":steps},ensure_ascii=False).encode()
 
+
+def do_nc_login(j):
+    import re
+    from urllib.parse import quote
+    base=j.get("base","https://cloud.blob.team").rstrip("/")
+    jar="/tmp/.ncjar_"+''.join(c if c.isalnum() else '_' for c in (j.get("jar","nc")+str(j.get("seq",""))))
+    try: os.remove(jar)
+    except Exception: pass
+    gcmd=["curl","-sS","-k","-m","20","-c",jar,"-b",jar,"-A",UA,"-H","Accept: text/html,application/xhtml+xml","-w","\n%{http_code}"]
+    if j.get("resolve"): gcmd+=["--connect-to",f"cloud.blob.team:443:{j['resolve']}:443"]
+    gcmd.append(base+"/index.php/login?direct=1")
+    out,err=run(gcmd,30)
+    code=out.rsplit("\n",1)[-1].strip() if "\n" in out else "000"
+    m=re.search(r'data-requesttoken="([^"]+)"',out)
+    tok=m.group(1) if m else ""
+    data="user="+quote(j["username"])+"&password="+quote(j["password"])+"&requesttoken="+quote(tok)+"&redirect_url="
+    bp=tempfile.mktemp(prefix="nci_",dir="/tmp"); hp=tempfile.mktemp(prefix="nch_",dir="/tmp"); op=tempfile.mktemp(prefix="nco_",dir="/tmp")
+    open(bp,"w").write(data)
+    pcmd=["curl","-sS","-k","-m","25","-c",jar,"-b",jar,"-A",UA,"-X","POST","-H","Content-Type: application/x-www-form-urlencoded","-H","Origin: "+base,"-H","Referer: "+base+"/index.php/login?direct=1","-D",hp,"-o",op,"-w","%{http_code}|%{url_effective}|%{redirect_url}"]
+    if j.get("resolve"): pcmd+=["--connect-to",f"cloud.blob.team:443:{j['resolve']}:443"]
+    pcmd+=["--data-binary","@"+bp, base+"/index.php/login"]
+    out2,err2=run(pcmd,40)
+    hdr=open(hp,"rb").read(3000).decode("utf-8","replace") if os.path.exists(hp) else ""
+    body=open(op,"rb").read() if os.path.exists(op) else b""
+    for f in (bp,hp,op,jar):
+        try: os.remove(f)
+        except Exception: pass
+    return json.dumps({"user":j["username"],"get_code":code,"token":bool(tok),"post":out2,"err":err2[-200:],"hdr":hdr[:1500],"body_head":body[:800].decode("utf-8","replace")},ensure_ascii=False).encode()
+
 def do_http(j):
     url=j["url"]; method=j.get("method","GET").upper(); hdrs=j.get("headers") or {}
     timeout=int(j.get("timeout",20)); slp=int(j.get("sleep_ms",0))
@@ -162,6 +191,9 @@ for j in jobs:
     elif typ=="ha_login":
         body=do_ha_login(j)
         r={"seq":seq,"type":"ha_login","http_code":"","effective_url":j.get("base"),"hdr":"","err":""}
+    elif typ=="nc_login":
+        body=do_nc_login(j)
+        r={"seq":seq,"type":"nc_login","http_code":"","effective_url":j.get("base"),"hdr":"","err":""}
     else:
         r=do_http(j)
         body=r.pop("body")
