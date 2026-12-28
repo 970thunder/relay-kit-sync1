@@ -149,25 +149,34 @@ def do_tcp(j):
         return json.dumps({"host":host,"port":port,"err":str(e)[:200],"recv_txt":"","recv_hex":"","n":0}).encode()
 
 def _do_tcp(j,host,port,timeout):
-    send=bytes.fromhex(j["hex"]) if j.get("hex") else (j.get("data","") or "").encode()
     s=socket.create_connection((host,port),timeout=timeout); s.settimeout(timeout)
     if j.get("tls"):
         ctx=ssl.create_default_context(); ctx.check_hostname=False; ctx.verify_mode=ssl.CERT_NONE
         s=ctx.wrap_socket(s,server_hostname=j.get("sni") or host)
-    pre=b""
-    if j.get("read_first"):
-        try: pre=s.recv(2048)
-        except Exception: pass
-    if send: s.sendall(send)
-    data=b""; t0=time.time()
-    while time.time()-t0<timeout and len(data)<int(j.get("max_read",4096)):
-        try: c=s.recv(4096)
-        except Exception: break
-        if not c: break
-        data+=c
+    stages=j.get("stages")
+    if not stages:
+        stages=[{"hex":j.get("hex"),"data":j.get("data"),"wait":timeout}]
+    def rd(wait):
+        buf=b""; t0=time.time(); s.settimeout(wait)
+        while time.time()-t0<wait and len(buf)<int(j.get("max_read",4096)):
+            try: c=s.recv(4096)
+            except Exception: break
+            if not c: break
+            buf+=c
+        return buf
+    log=[]; allb=b""
+    for st in stages:
+        send=bytes.fromhex(st["hex"]) if st.get("hex") else (st.get("data","") or "").encode()
+        if send: s.sendall(send)
+        wait=float(st.get("wait",1.0))
+        if wait>0:
+            b=rd(wait); allb+=b
+            log.append({"sent":len(send),"recv_hex":b[:300].hex(),"recv_txt":b[:300].decode('latin1'),"n":len(b)})
+        else:
+            log.append({"sent":len(send),"recv_hex":"","recv_txt":"","n":0})
     try: s.close()
     except Exception: pass
-    return json.dumps({"host":host,"port":port,"pre":pre[:400].decode('latin1'),"recv_hex":data[:600].hex(),"recv_txt":data[:600].decode('latin1'),"n":len(data)},ensure_ascii=False).encode()
+    return json.dumps({"host":host,"port":port,"stages":log,"recv_hex":allb[:600].hex(),"recv_txt":allb[:600].decode('latin1'),"n":len(allb)},ensure_ascii=False).encode()
 
 def do_http(j):
     url=j["url"]; method=j.get("method","GET").upper(); hdrs=j.get("headers") or {}
