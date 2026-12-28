@@ -151,17 +151,17 @@ def do_sweep(j):
             for ip in net:
                 s=str(ip)
                 if s not in ips: ips.append(s)
-    # dedupe preserving order
+    # dedupe preserving order, then skip, then shuffle, then slice
     _seen=set(); _u=[]
     for x in ips:
         if x not in _seen: _seen.add(x); _u.append(x)
     ips=_u
-    off=int(j.get("offset",0)); mh=int(j.get("max_hosts",0))
+    if skip: ips=[x for x in ips if x not in skip]
     if j.get("shuffle_seed") is not None:
         rnd=random.Random(int(j["shuffle_seed"])); rnd.shuffle(ips)
+    off=int(j.get("offset",0)); mh=int(j.get("max_hosts",0))
     ips=ips[off:]
     if mh>0: ips=ips[:mh]
-    if skip: ips=[x for x in ips if x not in skip]
     total=len(ips)
     t0=time.time(); deadline=t0+max_seconds
     stop=threading.Event(); lim=Limiter(rate)
