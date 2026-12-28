@@ -48,15 +48,19 @@ def do_ws(j):
 
 def reg_token(svc,scope):
     u=f"https://git.blob.team/jwt/auth?account=anonymous&service={svc}&scope={scope}"
-    out,err=run(["curl","-sS","-k","-m","20",u],30)
-    try: return json.loads(out).get("token","")
-    except Exception: return ""
+    out,err=run(["curl","-sS","-k","-m","20","--http1.1","-w","\n%{http_code}",u],30)
+    try:
+        code=out.rsplit("\n",1)[-1].strip(); body=out[:out.rfind("\n")]
+        j=json.loads(body); t=j.get("token","")
+        return t, (code, body[:300] if not t else "")
+    except Exception:
+        return "", ("?", out[:300]+" | "+err[:200])
 
 def do_reg(j):
     repo=j["repo"]; action=j.get("action","manifest")
     svc=j.get("service","container_registry")
-    tok=reg_token(svc, f"repository:{repo}:pull")
-    if not tok: return 0,"","",b"no-token"
+    tok,tinfo=reg_token(svc, f"repository:{repo}:pull")
+    if not tok: return 0,"https://git.blob.team/jwt/auth","",("no-token "+str(tinfo))[:600].encode()
     if action=="tags": url=f"https://registry.blob.team/v2/{repo}/tags/list"
     elif action=="manifest": url=f"https://registry.blob.team/v2/{repo}/manifests/{j['ref']}"
     elif action=="blob": url=f"https://registry.blob.team/v2/{repo}/blobs/{j['digest']}"
@@ -131,7 +135,7 @@ def do_http(j):
     for f in (hpath,bpath,ipath):
         try: os.remove(f)
         except Exception: pass
-    return {"http_code":code,"effective_url":eff,"remote_ip":rpip,"time_total":tt,"elapsed":round(time.time()-t0,2),"err":err,"hdr":hdr,"body":body}
+    return {"seq":j.get("seq"),"type":"http","http_code":code,"effective_url":eff,"remote_ip":rpip,"time_total":tt,"elapsed":round(time.time()-t0,2),"err":err,"hdr":hdr,"body":body}
 
 ip,_=run(["curl","-sS","-m","10","https://api.ipify.org"],15)
 res={"batch":batch,"runner_ip":ip.strip() or "unknown","ts":int(time.time()),"count":len(jobs),"results":[]}
