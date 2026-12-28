@@ -82,10 +82,14 @@ def do_reg(j):
 
 
 UA="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
-def post_json(url, obj, extra=None):
+def post_json(url, obj, extra=None, resolve=None):
     base=tempfile.mktemp(prefix="p_",dir="/tmp"); bp=base+".in"
     open(bp,"wb").write(json.dumps(obj).encode())
-    cmd=["curl","-sS","-k","-m","20","--http1.1","-X","POST","-H","Content-Type: application/json","-H","Accept: application/json","-H","User-Agent: "+UA,"-H","Origin: "+url.split("/auth/")[0] if "/auth/" in url else "","--data-binary","@"+bp,"-w","\n%{http_code}",url]
+    cmd=["curl","-sS","-k","-m","20","--http1.1"]
+    if resolve:
+        h=urlparse(url).hostname
+        cmd+=["--connect-to",f"{h}:443:{resolve}:443"]
+    cmd+=["-X","POST","-H","Content-Type: application/json","-H","Accept: application/json","-H","User-Agent: "+UA,"-H","Origin: "+url.split("/auth/")[0] if "/auth/" in url else "","--data-binary","@"+bp,"-w","\n%{http_code}",url]
     out,err=run(cmd,35)
     try: os.remove(bp)
     except Exception: pass
@@ -95,18 +99,19 @@ def post_json(url, obj, extra=None):
 def do_ha_login(j):
     base=j["base"].rstrip("/"); cid=j.get("client_id", base+"/")
     steps=[]
-    c1,b1,e1=post_json(base+"/auth/login_flow", {"client_id":cid,"handler":["homeassistant",None],"redirect_uri":cid})
+    rsv=j.get("resolve")
+    c1,b1,e1=post_json(base+"/auth/login_flow", {"client_id":cid,"handler":["homeassistant",None],"redirect_uri":cid}, resolve=rsv)
     steps.append({"step":"start","code":c1,"body":b1[:1500]})
     fid=""
     try: fid=json.loads(b1).get("flow_id","")
     except Exception: pass
     if fid:
-        c2,b2,e2=post_json(base+"/auth/login_flow/"+fid, {"client_id":cid,"username":j["username"],"password":j["password"]})
+        c2,b2,e2=post_json(base+"/auth/login_flow/"+fid, {"client_id":cid,"username":j["username"],"password":j["password"]}, resolve=rsv)
         steps.append({"step":"login","code":c2,"body":b2[:1500]})
         try:
             r2=json.loads(b2)
             if r2.get("type")=="create_entry" and r2.get("result"):
-                c3,b3,e3=post_json(base+"/auth/token", {"client_id":cid,"grant_type":"authorization_code","code":r2["result"]})
+                c3,b3,e3=post_json(base+"/auth/token", {"client_id":cid,"grant_type":"authorization_code","code":r2["result"]}, resolve=rsv)
                 steps.append({"step":"token","code":c3,"body":b3[:2000]})
         except Exception: pass
     return json.dumps({"username":j["username"],"steps":steps},ensure_ascii=False).encode()
@@ -118,6 +123,9 @@ def do_http(j):
     base=tempfile.mktemp(prefix="h_",dir="/tmp"); hpath,bpath,ipath=base+".hdr",base+".body",base+".in"
     cmd=["curl","-sS","-k","-m",str(timeout),"-X",method,"-D",hpath,"-o",bpath,"-w","%{http_code}|%{url_effective}|%{remote_ip}|%{time_total}"]
     if j.get("http11"): cmd.insert(1,"--http1.1")
+    if j.get("resolve"):
+        h=urlparse(url).hostname
+        cmd[1:1]=["--connect-to",f"{h}:443:{j['resolve']}:443"]
     if j.get("follow",True): cmd.append("-L")
     if j.get("compressed",True): cmd.append("--compressed")
     if j.get("jar"):
