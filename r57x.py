@@ -1,0 +1,122 @@
+import json,base64,subprocess,os,sys,time,tempfile,socket,ssl
+from urllib.parse import urlparse
+
+batch=os.environ.get("BATCH","default")
+jf=os.environ.get("JOBS_FILE","jobs_%s.json"%batch)
+if not os.path.exists(jf): jf="jobs.json"
+raw=json.load(open(jf))
+jobs=raw.get("jobs",raw) if isinstance(raw,dict) else raw
+
+def run(cmd,t=30):
+    try:
+        p=subprocess.run(cmd,capture_output=True,timeout=t)
+        return p.stdout.decode("utf-8","replace"), p.stderr.decode("utf-8","replace")
+    except Exception as e:
+        return "","EXC "+str(e)
+
+def do_ws(j):
+    u=urlparse(j["url"]); host=u.hostname; port=u.port or (443 if u.scheme=="https" else 80)
+    path=u.path or "/"
+    if u.query: path+="?"+u.query
+    ctx=ssl.create_default_context(); ctx.check_hostname=False; ctx.verify_mode=ssl.CERT_NONE
+    s=socket.create_connection((host,port),timeout=int(j.get("timeout",10)))
+    if u.scheme=="https": s=ctx.wrap_socket(s,server_hostname=host)
+    key=base64.b64encode(os.urandom(16)).decode()
+    req=(f"GET {path} HTTP/1.1\r\nHost: {j.get('host',host)}\r\n"
+         "Upgrade: websocket\r\nConnection: Upgrade\r\n"
+         f"Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n"
+         "Origin: https://home-assistant.k.blob.team\r\n"
+         "User-Agent: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36\r\n\r\n")
+    s.sendall(req.encode())
+    s.settimeout(float(j.get("read_timeout",3)))
+    data=b""
+    t0=time.time()
+    try:
+        sep=False
+        while len(data)<int(j.get("max_body",8192)) and time.time()-t0<float(j.get("timeout",8)):
+            chunk=s.recv(4096)
+            if not chunk: break
+            data+=chunk
+            if b"\r\n\r\n" in data:
+                sep=True
+                # got headers; keep reading frames briefly
+                if len(data)>data.index(b"\r\n\r\n")+8: break
+    except Exception: pass
+    try: s.close()
+    except Exception: pass
+    return data
+
+def reg_token(svc,scope):
+    u=f"https://git.blob.team/jwt/auth?account=anonymous&service={svc}&scope={scope}"
+    out,err=run(["curl","-sS","-k","-m","20",u],30)
+    try: return json.loads(out).get("token","")
+    except Exception: return ""
+
+def do_reg(j):
+    repo=j["repo"]; action=j.get("action","manifest")
+    svc=j.get("service","container_registry")
+    tok=reg_token(svc, f"repository:{repo}:pull")
+    if not tok: return 0,"","",b"no-token"
+    if action=="tags": url=f"https://registry.blob.team/v2/{repo}/tags/list"
+    elif action=="manifest": url=f"https://registry.blob.team/v2/{repo}/manifests/{j['ref']}"
+    elif action=="blob": url=f"https://registry.blob.team/v2/{repo}/blobs/{j['digest']}"
+    else: url=j["url"]
+    accept=j.get("accept","application/vnd.docker.distribution.manifest.v2+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v1+json")
+    base=tempfile.mktemp(prefix="rg_",dir="/tmp"); hpath,bpath=base+".hdr",base+".body"
+    timeout=str(int(j.get("timeout",30)))
+    cmd=["curl","-sS","-k","-m",timeout,"--http1.1","-D",hpath,"-o",bpath,"-w","%{http_code}","-H","Authorization: Bearer "+tok,"-H","Accept: "+accept]
+    if j.get("range"): cmd+=["-r",j["range"]]
+    cmd.append(url)
+    out,err=run(cmd,int(j.get("timeout",30))+15)
+    hdr=open(hpath,"rb").read(8000).decode("utf-8","replace") if os.path.exists(hpath) else ""
+    body=open(bpath,"rb").read() if os.path.exists(bpath) else b""
+    for f in (hpath,bpath):
+        try: os.remove(f)
+        except Exception: pass
+    return (out.split("|")[0] if out else "000"), url, hdr, body
+
+def do_http(j):
+    url=j["url"]; method=j.get("method","GET").upper(); hdrs=j.get("headers") or {}
+    timeout=int(j.get("timeout",20)); slp=int(j.get("sleep_ms",0))
+    if slp: time.sleep(slp/1000.0)
+    base=tempfile.mktemp(prefix="h_",dir="/tmp"); hpath,bpath,ipath=base+".hdr",base+".body",base+".in"
+    cmd=["curl","-sS","-k","-m",str(timeout),"-X",method,"-D",hpath,"-o",bpath,"-w","%{http_code}|%{url_effective}|%{remote_ip}|%{time_total}"]
+    if j.get("http11"): cmd.insert(1,"--http1.1")
+    if j.get("follow",True): cmd.append("-L")
+    if j.get("compressed",True): cmd.append("--compressed")
+    for k,v in hdrs.items(): cmd+=["-H",f"{k}: {v}"]
+    if j.get("body_b64") is not None:
+        open(ipath,"wb").write(base64.b64decode(j["body_b64"])); cmd+=["--data-binary","@"+ipath]
+    cmd.append(url)
+    t0=time.time(); err=""; out=""
+    try:
+        p=subprocess.run(cmd,capture_output=True,timeout=timeout+15)
+        out=p.stdout.decode("utf-8","replace").strip(); err=p.stderr.decode("utf-8","replace").strip()[-300:]
+    except Exception as e: err="EXC "+str(e)
+    parts=(out.split("|")+["","","",""])[:4]; code,eff,rpip,tt=parts
+    hdr=open(hpath,"rb").read(20000).decode("utf-8","replace") if os.path.exists(hpath) else ""
+    body=open(bpath,"rb").read() if os.path.exists(bpath) else b""
+    for f in (hpath,bpath,ipath):
+        try: os.remove(f)
+        except Exception: pass
+    return {"http_code":code,"effective_url":eff,"remote_ip":rpip,"time_total":tt,"elapsed":round(time.time()-t0,2),"err":err,"hdr":hdr,"body":body}
+
+ip,_=run(["curl","-sS","-m","10","https://api.ipify.org"],15)
+res={"batch":batch,"runner_ip":ip.strip() or "unknown","ts":int(time.time()),"count":len(jobs),"results":[]}
+for j in jobs:
+    typ=j.get("type","http"); seq=j.get("seq")
+    max_body=int(j.get("max_body",400000))
+    if typ=="ws":
+        body=do_ws(j)
+        r={"seq":seq,"type":"ws","body_len":len(body),"hdr":"","http_code":"","effective_url":j.get("url"),"err":""}
+    elif typ=="reg":
+        code,url,hdr,body=do_reg(j)
+        r={"seq":seq,"type":"reg","http_code":code,"effective_url":url,"hdr":hdr,"err":""}
+    else:
+        r=do_http(j)
+        body=r.pop("body")
+    if len(body)>max_body: r["body_truncated"]=True; body=body[:max_body]
+    r["body_len"]=r.get("body_len",len(body)); r["body_b64"]=base64.b64encode(body).decode()
+    res["results"].append(r)
+open("results/"+batch+".json","w").write(json.dumps(res,ensure_ascii=False))
+print("DONE",batch,ip,len(jobs))
