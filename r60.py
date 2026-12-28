@@ -58,9 +58,12 @@ def do_tcp(j):
         s=socket.create_connection((host,port),timeout=to); s.settimeout(float(j.get("read_timeout",3)))
         pay=bytes.fromhex(j.get("payload_hex","")) if j.get("payload_hex") else b""
         if pay: s.sendall(pay)
-        try: d=s.recv(int(j.get("max_read",4096)))
-        except Exception as e: d=b""
-        out={"connected":True,"resp_hex":d.hex(),"resp":d[:500].decode('utf-8','replace')}
+        t0=time.time(); d=b""; state="timeout"
+        try:
+            d=s.recv(int(j.get("max_read",4096)))
+            state="eof" if d==b"" else "data"
+        except Exception as e: state="timeout"
+        out={"connected":True,"state":state,"elapsed":round(time.time()-t0,2),"resp_hex":d.hex(),"resp":d[:500].decode('utf-8','replace')}
         s.close()
     except Exception as e:
         out={"error":repr(e)[:200]}
