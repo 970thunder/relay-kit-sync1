@@ -1,0 +1,1 @@
+{"mode": "kc_spray", "batch": "r46c_kcsmoke1", "realm": "blob.team", "client_id": "vpn", "redirect_uri": "https://vpn.blob.team/callback", "pkce": false, "plan": [["zzz-probe46@example.com", ["zzz"]]], "sleep": [1, 2], "concurrency": 1}
