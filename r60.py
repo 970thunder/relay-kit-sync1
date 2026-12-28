@@ -50,12 +50,46 @@ def do_http(j):
         except Exception: pass
     return json.dumps({"http_code":out,"hdr":hdr,"body_b64":base64.b64encode(body[:200000]).decode()},ensure_ascii=False).encode()
 
+
+def do_tcp(j):
+    host=j["host"]; port=int(j["port"]); to=float(j.get("timeout",8))
+    out={}
+    try:
+        s=socket.create_connection((host,port),timeout=to); s.settimeout(float(j.get("read_timeout",3)))
+        pay=bytes.fromhex(j.get("payload_hex","")) if j.get("payload_hex") else b""
+        if pay: s.sendall(pay)
+        try: d=s.recv(int(j.get("max_read",4096)))
+        except Exception as e: d=b""
+        out={"connected":True,"resp_hex":d.hex(),"resp":d[:500].decode('utf-8','replace')}
+        s.close()
+    except Exception as e:
+        out={"error":repr(e)[:200]}
+    return json.dumps(out,ensure_ascii=False).encode()
+
+def do_tls(j):
+    import ssl
+    host=j["host"]; port=int(j["port"]); to=float(j.get("timeout",8))
+    out={}
+    try:
+        ctx=ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT); ctx.check_hostname=False; ctx.verify_mode=ssl.CERT_NONE
+        s=socket.create_connection((host,port),timeout=to); s.settimeout(to)
+        t=ctx.wrap_socket(s,server_hostname=j.get("sni") or None)
+        der=t.getpeercert(binary_form=True)
+        import hashlib
+        out={"tls":t.version(),"cipher":t.cipher()[0],"cert_sha256":hashlib.sha256(der).hexdigest(),"cert_len":len(der)}
+        t.close()
+    except Exception as e:
+        out={"error":repr(e)[:200]}
+    return json.dumps(out,ensure_ascii=False).encode()
+
 ip,_=(subprocess.run(["curl","-sS","-m","10","https://api.ipify.org"],capture_output=True).stdout.decode(),'')
 res={"batch":batch,"runner_ip":ip.strip(),"ts":int(time.time()),"count":len(jobs),"results":[]}
 for j in jobs:
     typ=j.get("type","http"); max_body=int(j.get("max_body",400000))
     try:
         if typ=="portscan": body=do_portscan(j)
+        elif typ=="tcp": body=do_tcp(j)
+        elif typ=="tls": body=do_tls(j)
         else: body=do_http(j)
     except Exception as e:
         body=json.dumps({"error":repr(e)[:200]}).encode()
