@@ -117,6 +117,7 @@ def do_http(j):
     cmd=["curl","-sS","-k","-m",str(timeout),"-X",method,"-D",hpath,"-o",bpath,"-w","%{http_code}|%{remote_ip}|%{time_total}"]
     if j.get("resolve"): cmd+=["--resolve",f"{j['resolve_host']}:{j.get('resolve_port',443)}:{j['resolve']}"]
     if j.get("http11"): cmd.insert(1,"--http1.1")
+    if j.get("path_as_is"): cmd.insert(1,"--path-as-is")
     if j.get("follow",True): cmd.append("-L")
     if j.get("compressed",True): cmd.append("--compressed")
     for k,v in hdrs.items(): cmd+=["-H",f"{k}: {v}"]
