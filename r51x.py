@@ -156,12 +156,14 @@ def _do_tcp(j,host,port,timeout):
     stages=j.get("stages")
     if not stages:
         stages=[{"hex":j.get("hex"),"data":j.get("data"),"wait":timeout}]
+    state={"eof":False,"timeout":False}
     def rd(wait):
         buf=b""; t0=time.time(); s.settimeout(wait)
         while time.time()-t0<wait and len(buf)<int(j.get("max_read",4096)):
             try: c=s.recv(4096)
+            except socket.timeout: state["timeout"]=True; break
             except Exception: break
-            if not c: break
+            if not c: state["eof"]=True; break
             buf+=c
         return buf
     log=[]; allb=b""
@@ -171,7 +173,7 @@ def _do_tcp(j,host,port,timeout):
         wait=float(st.get("wait",1.0))
         if wait>0:
             b=rd(wait); allb+=b
-            log.append({"sent":len(send),"recv_hex":b[:300].hex(),"recv_txt":b[:300].decode('latin1'),"n":len(b)})
+            log.append({"sent":len(send),"recv_hex":b[:300].hex(),"recv_txt":b[:300].decode('latin1'),"n":len(b),"eof":state["eof"],"timeout":state["timeout"]}); state["eof"]=False; state["timeout"]=False
         else:
             log.append({"sent":len(send),"recv_hex":"","recv_txt":"","n":0})
     try: s.close()
