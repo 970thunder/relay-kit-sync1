@@ -120,6 +120,9 @@ def do_http(j):
     if j.get("http11"): cmd.insert(1,"--http1.1")
     if j.get("follow",True): cmd.append("-L")
     if j.get("compressed",True): cmd.append("--compressed")
+    if j.get("jar"):
+        jf="/tmp/.jar_"+''.join(c if c.isalnum() else '_' for c in j["jar"])
+        cmd+=["-b",jf,"-c",jf]
     for k,v in hdrs.items(): cmd+=["-H",f"{k}: {v}"]
     if j.get("body_b64") is not None:
         open(ipath,"wb").write(base64.b64decode(j["body_b64"])); cmd+=["--data-binary","@"+ipath]
