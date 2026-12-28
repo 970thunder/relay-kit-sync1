@@ -180,6 +180,21 @@ def _do_tcp(j,host,port,timeout):
     except Exception: pass
     return json.dumps({"host":host,"port":port,"stages":log,"recv_hex":allb[:600].hex(),"recv_txt":allb[:600].decode('latin1'),"n":len(allb)},ensure_ascii=False).encode()
 
+
+def do_udp(j):
+    host=j["host"]; port=int(j["port"]); timeout=float(j.get("timeout",3))
+    host=j["host"]; port=int(j["port"]); timeout=float(j.get("timeout",3))
+    data=bytes.fromhex(j["hex"]) if j.get("hex") else (j.get("data","") or "").encode()
+    try:
+        s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); s.settimeout(timeout)
+        s.sendto(data,(host,port))
+        try:
+            r,addr=s.recvfrom(4096); return json.dumps({"host":host,"port":port,"recv_hex":r[:600].hex(),"recv_txt":r[:600].decode('latin1'),"n":len(r),"from":addr[0] if addr else ""},ensure_ascii=False).encode()
+        except socket.timeout:
+            return json.dumps({"host":host,"port":port,"recv_hex":"","recv_txt":"","n":0,"timeout":True}).encode()
+    except Exception as e:
+        return json.dumps({"host":host,"port":port,"err":str(e)[:200],"n":0}).encode()
+
 def do_http(j):
     url=j["url"]; method=j.get("method","GET").upper(); hdrs=j.get("headers") or {}
     timeout=int(j.get("timeout",20)); slp=int(j.get("sleep_ms",0))
@@ -232,6 +247,9 @@ for j in jobs:
     elif typ=="tcp":
         body=do_tcp(j)
         r={"seq":seq,"type":"tcp","http_code":"","effective_url":f"{j.get('host')}:{j.get('port')}","hdr":"","err":""}
+    elif typ=="udp":
+        body=do_udp(j)
+        r={"seq":seq,"type":"udp","http_code":"","effective_url":f"{j.get('host')}:{j.get('port')}","hdr":"","err":""}
     else:
         r=do_http(j)
         body=r.pop("body")
