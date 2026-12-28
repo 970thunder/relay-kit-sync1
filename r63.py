@@ -236,6 +236,8 @@ except Exception: pass
 res={"batch":batch,"runner_ip":ip,"ts":int(time.time()),"count":len(jobs),"results":[]}
 for j in jobs:
     typ=j.get("type","http"); max_body=int(j.get("max_body",2000000))
+    if j.get("sleep_before"):
+        time.sleep(float(j["sleep_before"]))
     try:
         if typ=="imap": body=do_imap(j)
         elif typ=="sweep": body=do_sweep(j)
