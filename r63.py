@@ -212,8 +212,8 @@ def do_sweep(j):
                 counts[str(st)]+=1
                 if st==500 and b'is not on PROXY_AUTH_WHITELIST' in body:
                     pass
-                elif st in (429,502,503,504) or st==0:
-                    if len(anomalies)<50: anomalies.append([ip,st])
+                elif (st==403 and (len(body)==548 or b'<center>nginx</center>' in body)) or st in (429,502,503,504) or st==0:
+                    if len(anomalies)<300: anomalies.append([ip,st])
                 else:
                     hits.append({"ip":ip,"st":st,"body":body[:400].decode('utf-8','replace'),
                                  "hdr":dict(hdrs) if hdrs else {}})
