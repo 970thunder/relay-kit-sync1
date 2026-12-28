@@ -54,6 +54,8 @@ def do_http(j):
 def do_tcp(j):
     host=j["host"]; port=int(j["port"]); to=float(j.get("timeout",8))
     out={}
+    slp=int(j.get("sleep_ms",0))
+    if slp: time.sleep(slp/1000.0)
     try:
         s=socket.create_connection((host,port),timeout=to); s.settimeout(float(j.get("read_timeout",3)))
         pay=bytes.fromhex(j.get("payload_hex","")) if j.get("payload_hex") else b""
