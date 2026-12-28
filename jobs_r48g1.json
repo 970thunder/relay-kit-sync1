@@ -1,0 +1,1 @@
+{"jobs": [{"seq": "gh_pbs_datastore", "url": "https://api.github.com/repos/proxmox/proxmox-backup/contents/pbs-datastore/src", "method": "GET", "headers": {"Accept": "application/vnd.github+json", "User-Agent": "Mozilla/5.0"}, "follow": true, "timeout": 25, "max_body": 40000}], "batch": "r48g1"}
