@@ -143,6 +143,12 @@ def do_nc_spray(j):
 
 def do_tcp(j):
     host=j["host"]; port=int(j["port"]); timeout=float(j.get("timeout",5))
+    try:
+        return _do_tcp(j,host,port,timeout)
+    except Exception as e:
+        return json.dumps({"host":host,"port":port,"err":str(e)[:200],"recv_txt":"","recv_hex":"","n":0}).encode()
+
+def _do_tcp(j,host,port,timeout):
     send=bytes.fromhex(j["hex"]) if j.get("hex") else (j.get("data","") or "").encode()
     s=socket.create_connection((host,port),timeout=timeout); s.settimeout(timeout)
     if j.get("tls"):
