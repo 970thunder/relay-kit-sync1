@@ -1,0 +1,1 @@
+{"batch": "r46c_kcsmoke1", "mode": "kc_spray", "runner_ip": "52.242.245.140", "ts": 1798481952, "realm": "blob.team", "client_id": "vpn", "count": 1, "hits": [], "results": [{"user": "zzz-probe46@example.com", "attempts": [{"i": 1, "pw": "zzz", "http": "000", "err": "", "ts": "2026-12-28T18:19:10Z"}], "hit": null, "n": 1}]}
