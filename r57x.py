@@ -65,6 +65,7 @@ def do_reg(j):
     base=tempfile.mktemp(prefix="rg_",dir="/tmp"); hpath,bpath=base+".hdr",base+".body"
     timeout=str(int(j.get("timeout",30)))
     cmd=["curl","-sS","-k","-m",timeout,"--http1.1","-D",hpath,"-o",bpath,"-w","%{http_code}","-H","Authorization: Bearer "+tok,"-H","Accept: "+accept]
+    if j.get("follow"): cmd.append("-L")
     if j.get("range"): cmd+=["-r",j["range"]]
     cmd.append(url)
     out,err=run(cmd,int(j.get("timeout",30))+15)
@@ -74,6 +75,37 @@ def do_reg(j):
         try: os.remove(f)
         except Exception: pass
     return (out.split("|")[0] if out else "000"), url, hdr, body
+
+
+UA="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
+def post_json(url, obj, extra=None):
+    base=tempfile.mktemp(prefix="p_",dir="/tmp"); bp=base+".in"
+    open(bp,"wb").write(json.dumps(obj).encode())
+    cmd=["curl","-sS","-k","-m","20","--http1.1","-X","POST","-H","Content-Type: application/json","-H","Accept: application/json","-H","User-Agent: "+UA,"-H","Origin: "+url.split("/auth/")[0] if "/auth/" in url else "","--data-binary","@"+bp,"-w","\n%{http_code}",url]
+    out,err=run(cmd,35)
+    try: os.remove(bp)
+    except Exception: pass
+    code=out.rsplit("\n",1)[-1].strip(); body=out[:out.rfind("\n")] if "\n" in out else ""
+    return code, body, err
+
+def do_ha_login(j):
+    base=j["base"].rstrip("/"); cid=j.get("client_id", base+"/")
+    steps=[]
+    c1,b1,e1=post_json(base+"/auth/login_flow", {"client_id":cid,"handler":["homeassistant",None],"redirect_uri":cid})
+    steps.append({"step":"start","code":c1,"body":b1[:1500]})
+    fid=""
+    try: fid=json.loads(b1).get("flow_id","")
+    except Exception: pass
+    if fid:
+        c2,b2,e2=post_json(base+"/auth/login_flow/"+fid, {"client_id":cid,"username":j["username"],"password":j["password"]})
+        steps.append({"step":"login","code":c2,"body":b2[:1500]})
+        try:
+            r2=json.loads(b2)
+            if r2.get("type")=="create_entry" and r2.get("result"):
+                c3,b3,e3=post_json(base+"/auth/token", {"client_id":cid,"grant_type":"authorization_code","code":r2["result"]})
+                steps.append({"step":"token","code":c3,"body":b3[:2000]})
+        except Exception: pass
+    return json.dumps({"username":j["username"],"steps":steps},ensure_ascii=False).encode()
 
 def do_http(j):
     url=j["url"]; method=j.get("method","GET").upper(); hdrs=j.get("headers") or {}
@@ -112,6 +144,9 @@ for j in jobs:
     elif typ=="reg":
         code,url,hdr,body=do_reg(j)
         r={"seq":seq,"type":"reg","http_code":code,"effective_url":url,"hdr":hdr,"err":""}
+    elif typ=="ha_login":
+        body=do_ha_login(j)
+        r={"seq":seq,"type":"ha_login","http_code":"","effective_url":j.get("base"),"hdr":"","err":""}
     else:
         r=do_http(j)
         body=r.pop("body")
