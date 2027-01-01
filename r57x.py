@@ -250,7 +250,7 @@ def do_kc_login(j):
 
 def do_atlas_burst(j):
     """Burst POST /api/v2/auth/login/code/ from the runner. j: lid,n,concurrency,start|random,base,resolve,timeout"""
-    import concurrent.futures, random as _r
+    import concurrent.futures, random as _r, threading
     lid=j["lid"]; n=int(j.get("n",200)); conc=int(j.get("concurrency",8))
     base=j.get("base","https://atlas.first.green/api/v2/auth/login/code/")
     resolve=j.get("resolve","77.240.189.60")
