@@ -193,7 +193,7 @@ def do_nc_login(j):
 
 def do_kc_login(j):
     """Keycloak two-step login probe: GET auth -> parse form action -> POST pairs sequentially with shared cookie jar."""
-    import html as _html, urllib.parse as _up
+    import html as _html, urllib.parse as _up, re
     auth_url=j["auth_url"]; pairs=j.get("pairs",[])
     ua=j.get("ua","Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36")
     tmo=int(j.get("timeout",25)); slp=float(j.get("sleep_ms",1200))/1000.0
